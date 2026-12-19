@@ -2,16 +2,23 @@
 #pragma once
 
 #include <Arduino.h>
+#include <Wire.h>
 
-// FT6336U on WisBlock I2C2 (SDA=24, SCL=25, INT=10). Not the TAP V2 FT5x06 pins.
+// FT6336U on WisMesh TAP V1 / RAK14014.
+// RAK14014 exposes SDA_R28 on WisBlock I2C1 (Wire, 13/14) and SDA_R26 on I2C2
+// (Wire1, 24/25). Probe both. INT is WB_IO6 (GPIO 10). No dedicated touch reset.
 class RakTapV1Touch {
 public:
   bool begin();
   bool read(uint16_t* x, uint16_t* y);
   bool ready() const { return _ok; }
+  const char* busName() const { return _bus_name; }
 
 private:
   bool _ok = false;
+  TwoWire* _wire = nullptr;
+  const char* _bus_name = "none";
+  bool probe(TwoWire& wire, const char* name);
   bool writeReg(uint8_t reg, uint8_t val);
   bool readRegs(uint8_t reg, uint8_t* buf, uint8_t len);
 };

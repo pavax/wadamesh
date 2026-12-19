@@ -1,68 +1,98 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RakTapV1Touch.h"
-#include <Wire.h>
 
-#ifndef PIN_TOUCH_SDA
-  #define PIN_TOUCH_SDA 24
-#endif
-#ifndef PIN_TOUCH_SCL
-  #define PIN_TOUCH_SCL 25
-#endif
 #ifndef PIN_TOUCH_INT
   #define PIN_TOUCH_INT 10
 #endif
 
 static const uint8_t FT6336U_ADDR = 0x38;
-// Wire1 is the WisBlock I2C2 bus on RAK4631 (SDA=24, SCL=25).
+static const uint8_t FT6336U_REG_TD_STATUS = 0x02;
+static const uint8_t FT6336U_REG_G_MODE = 0xA4;
+static const uint8_t FT6336U_REG_CTRL = 0x86;
+static const uint8_t FT6336U_REG_CIPHER = 0xA0;
 
 bool RakTapV1Touch::writeReg(uint8_t reg, uint8_t val) {
-  Wire1.beginTransmission(FT6336U_ADDR);
-  Wire1.write(reg);
-  Wire1.write(val);
-  return Wire1.endTransmission() == 0;
+  if (!_wire) return false;
+  _wire->beginTransmission(FT6336U_ADDR);
+  _wire->write(reg);
+  _wire->write(val);
+  return _wire->endTransmission() == 0;
 }
 
 bool RakTapV1Touch::readRegs(uint8_t reg, uint8_t* buf, uint8_t len) {
-  Wire1.beginTransmission(FT6336U_ADDR);
-  Wire1.write(reg);
-  if (Wire1.endTransmission(false) != 0) return false;
-  uint8_t got = Wire1.requestFrom((int)FT6336U_ADDR, (int)len);
+  if (!_wire) return false;
+  _wire->beginTransmission(FT6336U_ADDR);
+  _wire->write(reg);
+  if (_wire->endTransmission(false) != 0) return false;
+  uint8_t got = _wire->requestFrom((int)FT6336U_ADDR, (int)len);
   if (got != len) return false;
-  for (uint8_t i = 0; i < len; i++) buf[i] = Wire1.read();
+  for (uint8_t i = 0; i < len; i++) buf[i] = _wire->read();
+  return true;
+}
+
+bool RakTapV1Touch::probe(TwoWire& wire, const char* name) {
+  wire.begin();
+  wire.setClock(400000);
+  delay(5);
+
+  wire.beginTransmission(FT6336U_ADDR);
+  if (wire.endTransmission() != 0) {
+    Serial.printf("[TOUCH] no ACK at 0x%02X on %s\n", FT6336U_ADDR, name);
+    return false;
+  }
+
+  _wire = &wire;
+  uint8_t cipher = 0;
+  if (!readRegs(FT6336U_REG_CIPHER, &cipher, 1)) {
+    Serial.printf("[TOUCH] %s ACK but cipher read failed\n", name);
+    _wire = nullptr;
+    return false;
+  }
+  // RAK14014-FT6336U begin() accepts the chip when CIPHER_LOW is 0x02 (FT6336U).
+  // Also accept a plain ACK if the ID byte is unread/zero, so a clone still works.
+  if (cipher != 0x02 && cipher != 0x00 && cipher != 0x01 && cipher != 0x03) {
+    Serial.printf("[TOUCH] %s unexpected cipher 0x%02X\n", name, cipher);
+  }
+
+  writeReg(FT6336U_REG_TD_STATUS, 0x01);
+  writeReg(FT6336U_REG_G_MODE, 0x00);  // polling, not IRQ
+  writeReg(FT6336U_REG_CTRL, 0x00);    // keep active
+  _bus_name = name;
+  _ok = true;
+  Serial.printf("[TOUCH] FT6336U OK on %s cipher=0x%02X\n", name, cipher);
   return true;
 }
 
 bool RakTapV1Touch::begin() {
   pinMode(PIN_3V3_EN, OUTPUT);
   digitalWrite(PIN_3V3_EN, HIGH);
+  delay(50);
+
   pinMode(PIN_TOUCH_INT, INPUT_PULLUP);
 
-  Wire1.begin();
-  Wire1.setClock(400000);
-  delay(10);
+  // Working RAK/Meshtastic TAP V1 code uses default Wire (I2C1). Probe that first.
+  if (probe(Wire, "I2C1")) return true;
 
-  Wire1.beginTransmission(FT6336U_ADDR);
-  if (Wire1.endTransmission() != 0) {
-    Serial.println("[TOUCH] FT6336U not found on I2C2");
-    _ok = false;
-    return false;
-  }
-  writeReg(0x00, 0x00);
-  _ok = true;
-  Serial.println("[TOUCH] FT6336U OK");
-  return true;
+  Wire1.setPins(PIN_WIRE1_SDA, PIN_WIRE1_SCL);
+  if (probe(Wire1, "I2C2")) return true;
+
+  _ok = false;
+  _wire = nullptr;
+  _bus_name = "none";
+  Serial.println("[TOUCH] FT6336U not found on I2C1 or I2C2");
+  return false;
 }
 
 bool RakTapV1Touch::read(uint16_t* x, uint16_t* y) {
   if (!_ok) return false;
   uint8_t buf[5];
-  if (!readRegs(0x02, buf, 5)) return false;
+  if (!readRegs(FT6336U_REG_TD_STATUS, buf, 5)) return false;
   if ((buf[0] & 0x0F) == 0) return false;
-  uint16_t rx = (uint16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
-  uint16_t ry = (uint16_t)(((buf[3] & 0x0F) << 8) | buf[4]);
-  // Landscape 320x240: swap the native portrait report.
-  uint16_t sx = ry;
-  uint16_t sy = (rx < 240) ? (uint16_t)(239 - rx) : 0;
+  uint16_t raw_x = (uint16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
+  uint16_t raw_y = (uint16_t)(((buf[3] & 0x0F) << 8) | buf[4]);
+  // Meshtastic RAK14014 landscape: y = raw_x, x = 320 - raw_y.
+  uint16_t sx = (raw_y < 320) ? (uint16_t)(320 - raw_y) : 0;
+  uint16_t sy = raw_x;
   if (sx > 319) sx = 319;
   if (sy > 239) sy = 239;
   if (x) *x = sx;

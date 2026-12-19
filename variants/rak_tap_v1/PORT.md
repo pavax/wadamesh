@@ -6,7 +6,7 @@ nRF52840 / RAK4631 target. Pins are WisBlock / RAK4631, not TAP V2 ESP32-S3.
 |---|---|
 | LoRa SX1262 | NSS 42, SCK 43, MOSI 44, MISO 45, BUSY 46, DIO1 47, RESET 38, POWER 37 |
 | ST7789 | SCK 3, MOSI 30, MISO 29, CS 26, DC 4, BL 21, RST none |
-| FT6336U | I2C2 SDA 24, SCL 25, INT 10, addr 0x38 |
+| FT6336U | Probe I2C1 Wire 13/14, then I2C2 Wire1 24/25; INT 10; addr 0x38 |
 | RAK12500 | I2C1 SDA 13, SCL 14; 3V3_S on pin 34 |
 | Housing button | GPIO 9 (`PIN_USER_BTN`) |
 

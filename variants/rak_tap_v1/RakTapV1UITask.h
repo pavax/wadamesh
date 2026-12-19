@@ -13,6 +13,7 @@ class UITask : public AbstractUITask {
   NodePrefs* _node_prefs;
   RakTapV1Touch _touch;
   unsigned long _next_refresh;
+  unsigned long _next_touch_retry;
   unsigned long _alert_expiry;
   char _alert[80];
   char _last_from[24];
@@ -27,7 +28,7 @@ public:
   UITask(mesh::MainBoard* board, BaseSerialInterface* serial)
     : AbstractUITask(board, serial),
       _display(nullptr), _sensors(nullptr), _node_prefs(nullptr),
-      _next_refresh(0), _alert_expiry(0), _msgcount(0),
+      _next_refresh(0), _next_touch_retry(0), _alert_expiry(0), _msgcount(0),
       _screen_off(false), _touch_x(0), _touch_y(0), _touching(false) {
     _alert[0] = 0;
     _last_from[0] = 0;

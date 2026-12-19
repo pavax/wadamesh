@@ -60,6 +60,11 @@ void UITask::loop() {
   prev_btn = btn;
 #endif
 
+  if (!_touch.ready() && (long)(now - _next_touch_retry) >= 0) {
+    _touch.begin();
+    _next_touch_retry = now + 2000;
+  }
+
   uint16_t x = 0, y = 0;
   _touching = _touch.read(&x, &y);
   if (_touching) {
@@ -108,7 +113,8 @@ void UITask::loop() {
     _display->print(line);
   }
 
-  snprintf(line, sizeof line, "touch %s %u,%u", _touch.ready() ? "ok" : "none",
+  snprintf(line, sizeof line, "touch %s %s %u,%u",
+           _touch.ready() ? "ok" : "none", _touch.busName(),
            (unsigned)_touch_x, (unsigned)_touch_y);
   _display->setCursor(8, 94);
   _display->print(line);
