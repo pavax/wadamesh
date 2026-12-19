@@ -251,9 +251,14 @@ bool DataStore::removeFile(FILESYSTEM* fs, const char* filename) {
   return fs->remove(filename);
 }
 
-#if defined(ESP32)
 File DataStore::openAppend(FILESYSTEM* fs, const char* filename) {
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+  File f = fs->open(_rp(filename), FILE_O_WRITE);
+  if (f) f.seek(f.size());
+  return f;
+#else
   return fs->open(_rp(filename), "a", true);
+#endif
 }
 
 bool DataStore::fileExists(FILESYSTEM* fs, const char* filename) {
@@ -269,7 +274,11 @@ File DataStore::openWriteRootedFlatSafe(FILESYSTEM* fs, const char* filename) {
   // Do not pass create=true here. Arduino's VFS implementation interprets it
   // as "mkdir every parent first", but SPIFFS is flat and returns ENOTSUP for
   // mkdir while still accepting slash-containing file keys.
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+  return fs->open(_rp(filename), FILE_O_WRITE);
+#else
   return fs->open(_rp(filename), "w");
+#endif
 }
 
 bool DataStore::removeRooted(FILESYSTEM* fs, const char* filename) {
@@ -284,7 +293,6 @@ bool DataStore::renameFile(FILESYSTEM* fs, const char* from, const char* to) {
   snprintf(to_path,   sizeof(to_path),   "%s%s", _root, to);
   return fs->rename(from_path, to_path);
 }
-#endif
 
 bool DataStore::formatFileSystem() {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)

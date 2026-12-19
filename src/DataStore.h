@@ -94,7 +94,6 @@ public:
   bool removeFile(FILESYSTEM* fs, const char* filename);
   uint32_t getStorageUsedKb() const;
   uint32_t getStorageTotalKb() const;
-#if defined(ESP32)
   // True while contacts/channels live on the internal flash FS (SPIFFS/LittleFS),
   // whose garbage collection makes a full rewrite expensive — a multi-second GC
   // pass that freezes the loop. False once routed to an SD card (useSdStorage sets
@@ -115,7 +114,6 @@ public:
   File openWriteRootedFlatSafe(FILESYSTEM* fs, const char* filename); // SPIFFS accepts slash keys but no mkdir
   bool removeRooted(FILESYSTEM* fs, const char* filename);
   bool renameFile(FILESYSTEM* fs, const char* from, const char* to);
-#endif
 
 private:
   FILESYSTEM* _getContactsChannelsFS() const { if (_fsExtra) return _fsExtra; return _fs;};

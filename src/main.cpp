@@ -224,7 +224,11 @@ static uint32_t _atoi(const char* sp) {
 
 /* GLOBAL OBJECTS */
 #ifdef DISPLAY_CLASS
-  #include "UITask.h"
+  #if defined(HAS_RAK_TAP_V1)
+    #include "RakTapV1UITask.h"
+  #else
+    #include "UITask.h"
+  #endif
   UITask ui_task(&board, &serial_interface);
 #endif
 
@@ -301,9 +305,11 @@ void halt() {
 extern volatile uint8_t g_wifi_last_disc_reason;
 #endif
 
+#if defined(ESP32)
 #include "esp_task_wdt.h"   // task-watchdog reconfigure — see setup() (GH #56)
 #include "helpers/esp32/WdtHeavyGuard.h"
 #include "helpers/esp32/TlsPsramAlloc.h"
+#endif
 
 #if defined(HAS_TDECK_GT911) || defined(HAS_TDECK_PRO) || defined(HELTEC_LORA_V4_R8) || defined(TLORA_PAGER) || defined(HAS_THINKNODE_M9) || defined(HAS_CROWPANEL_35) || defined(HAS_ATTAKY_MESH_V19_SD)
 // ---- SPIFFS -> SD migration (fixes the beta_36 "lost my profile" upgrades) ----
@@ -706,8 +712,10 @@ static bool s_gps_big_rx_ring = false;
 void gpsEnsureBigRxRing() {
   if (s_gps_big_rx_ring) return;
   Serial1.end();
+#if defined(ESP32)
   Serial1.setRxBufferSize(4096);
   Serial1.setPins(PIN_GPS_TX, PIN_GPS_RX);  // same (module-perspective) order as initBasicGPS
+#endif
 #ifdef GPS_BAUD_RATE
   const uint32_t k_gps_baud_default = GPS_BAUD_RATE;
 #else
@@ -815,6 +823,7 @@ void setup() {
 #endif
   Serial.println("[BOOT] setup start");
   Serial.printf("[BOOT] %s on meshcomod %s\n", FIRMWARE_VERSION, FIRMWARE_CORE_VERSION);
+#if defined(ESP32)
   // The SDK ships CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096: every allocation
   // under 4 KB is forced into internal DRAM even when PSRAM is free. On the V4
   // that is why internal sat at ~99% while 800+ KB of PSRAM went unused. Lower
@@ -834,6 +843,7 @@ void setup() {
   // burst out while still catching a genuine multi-second hang. (Fixes the random WDT reboots, GH #56.)
   esp_task_wdt_init(20, true);   // 20 s grace (was ~5 s), keep panic. Re-init reconfigures the
                                  // already-running TWDT + keeps the idle-task subscriptions.
+#endif
 
 #if defined(ESP32_PLATFORM) && defined(HAS_TOUCH_UI)
   // Record which slot we booted from so the recovery's "Boot firmware" can return
@@ -929,7 +939,7 @@ void setup() {
     display.setTextSize(2);
     display.drawTextCentered(display.width() / 2, display.height() / 2 + 71 - 8, "WADAMESH");
     display.endFrame();
-#else
+#elif defined(ESP32_PLATFORM) && defined(HAS_TOUCH_UI)
     // Paint the WADAMESH mesh mark the instant the panel is up, so the logo is on
     // screen from power-on — before LVGL is ready. Blitted as an anti-aliased
     // RGB565 bitmap via the full-res LVGL path (writePixelsRGB565), so the
@@ -944,6 +954,12 @@ void setup() {
     display.writePixelsRGB565((display.width()  - WADAMESH_MARK_W) / 2,
                               (display.height() - WADAMESH_MARK_H) / 2,
                               WADAMESH_MARK_W, WADAMESH_MARK_H, WADAMESH_MARK_RGB565);
+    display.endFrame();
+#else
+    display.startFrame((ColorVal)0x0000);
+    display.setTextSize(2);
+    display.setColor((ColorVal)0xFFFF);
+    display.drawTextCentered(display.width() / 2, display.height() / 2 - 8, "WADAMESH");
     display.endFrame();
 #endif
   }
@@ -1829,7 +1845,7 @@ void setup() {
   #error "need to define filesystem"
 #endif
 
-#if defined(ENV_INCLUDE_GPS) && (ENV_INCLUDE_GPS == 1)
+#if defined(ENV_INCLUDE_GPS) && (ENV_INCLUDE_GPS == 1) && defined(ESP32)
   // GPS UART resilience (slow / never-acquires TTFF fix): the core opens Serial1 for the
   // NMEA GPS with Arduino's default 256-byte RX ring — only ~66 ms of slack at 38400 baud
   // (~270 ms at 9600). A single long LVGL/map frame stalls this loop past that, dropping
@@ -1862,6 +1878,20 @@ void setup() {
   wioTrackerL2GpsProbe();   // TEMP DIAGNOSTIC — must precede sensors.begin()'s Serial1.begin()
 #endif
   sensors.begin();
+
+#if defined(HAS_RAK_TAP_V1) && defined(ENV_INCLUDE_GPS) && (ENV_INCLUDE_GPS == 1)
+  // autoDetect() leaves a found RAK12500 running. Record that so the companion
+  // gps setting matches the status line. gps_enabled defaults to 0, and this
+  // board has no on-device GPS toggle.
+  if (sensors.isGPSDetected()) {
+    sensors.setSettingValue("gps", "1");
+    NodePrefs* np = the_mesh.getNodePrefs();
+    if (np && np->gps_enabled == 0) {
+      np->gps_enabled = 1;
+      the_mesh.savePrefs();
+    }
+  }
+#endif
 
 #ifdef DISPLAY_CLASS
   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved
