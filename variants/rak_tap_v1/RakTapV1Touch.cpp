@@ -87,14 +87,18 @@ bool RakTapV1Touch::begin() {
 
 int RakTapV1Touch::sample(uint16_t* x, uint16_t* y) {
   if (!_ok || !_wire) return -1;
+  // The status UI restored 400 kHz on every read. GPS shares this bus.
+  _wire->setClock(400000);
   uint8_t buf[5];
   if (!readRegs(FT6336U_REG_TD_STATUS, buf, 5)) return -1;
   if ((buf[0] & 0x0F) == 0) return 0;
   uint16_t raw_x = (uint16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
   uint16_t raw_y = (uint16_t)(((buf[3] & 0x0F) << 8) | buf[4]);
-  // Meshtastic RAK14014, TFT_HEIGHT 320, rotation 1: y = raw_x, x = 320 - raw_y.
-  uint16_t sx = (raw_y < 320) ? (uint16_t)(320 - raw_y) : 0;
-  uint16_t sy = raw_x;
+  // The earlier TAP landscape is MADCTL MX|MV, with x = 320 - raw_y and y = raw_x.
+  // This panel uses Adafruit rotation 1, MADCTL MY|MV, which is the other landscape.
+  // Rotate that proven mapping by 180 degrees so the point matches the pixels.
+  uint16_t sx = (raw_y < 320) ? raw_y : 319;
+  uint16_t sy = (raw_x < 240) ? (uint16_t)(239 - raw_x) : 0;
   if (sx > 319) sx = 319;
   if (sy > 239) sy = 239;
   if (x) *x = sx;

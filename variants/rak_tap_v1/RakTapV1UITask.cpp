@@ -265,6 +265,8 @@ bool UITask::beginLvgl() {
 
   lv_obj_t* screen = lv_scr_act();
   lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
+  // A scrollable screen cancels CLICKED when the finger moves a few pixels.
+  lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t* title = lv_label_create(screen);
   lv_label_set_text(title, "WADAMESH TAP V1 LVGL");
@@ -282,9 +284,12 @@ bool UITask::beginLvgl() {
   lv_obj_t* btn = lv_btn_create(screen);
   lv_obj_set_size(btn, 180, 48);
   lv_obj_align(btn, LV_ALIGN_CENTER, 0, 24);
+  lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(btn, onTap, LV_EVENT_CLICKED, nullptr);
   s_tap = lv_label_create(btn);
   lv_label_set_text(s_tap, "Tap me");
+  lv_obj_clear_flag(s_tap, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_center(s_tap);
 
   _lvgl_tick_ms = millis();
@@ -317,6 +322,7 @@ void UITask::pollLvglTouch() {
   uint16_t x = 0, y = 0;
   const int sample = _touch.sample(&x, &y);
   if (sample == 1) {
+    if (!_lvgl_touch_down) Serial.printf("[LVGL] touch %u,%u\n", (unsigned)x, (unsigned)y);
     _lvgl_touch_x = x;
     _lvgl_touch_y = y;
     _lvgl_touch_down = true;
