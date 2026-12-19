@@ -15,6 +15,10 @@ class RakTapV1Gps : public LocationProvider {
 
 public:
   bool detect(uint32_t timeout_ms) override;
+  // autoDetect() stops the receiver unless the board asks to keep it.
+  // TAP V1 has no GPS toggle on the status screen, and wadamesh never
+  // reapplies gps_enabled after boot, so a successful detect must stay on.
+  bool keepEnabledAfterDetection() const override { return true; }
   void begin() override;
   void sendSentence(const char* sentence) override { (void)sentence; }
   void reset() override {}

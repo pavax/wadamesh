@@ -119,10 +119,14 @@ void UITask::loop() {
 
   if (_sensors) {
     auto* loc = _sensors->getLocationProvider();
-    if (loc && loc->isValid()) {
+    if (!_sensors->isGPSDetected()) {
+      snprintf(line, sizeof line, "gps none");
+    } else if (loc && loc->isValid()) {
       snprintf(line, sizeof line, "gps %ld %ld", loc->getLatitude(), loc->getLongitude());
+    } else if (loc && loc->isActive()) {
+      snprintf(line, sizeof line, "gps search");
     } else {
-      snprintf(line, sizeof line, "gps %s", (loc && loc->isActive()) ? "search" : "off");
+      snprintf(line, sizeof line, "gps off");
     }
     drawLine(4, 8, 80, 1, 0xFFFF, line);
   }

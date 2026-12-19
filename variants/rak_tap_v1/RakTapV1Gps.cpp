@@ -5,11 +5,24 @@
 
 bool RakTapV1Gps::detect(uint32_t) {
   if (_detected) return true;
+  // Shared 3V3_S rail (WB_IO2 / pin 34). Hold it high; do not power-cycle.
   pinMode(PIN_3V3_EN, OUTPUT);
   digitalWrite(PIN_3V3_EN, HIGH);
   delay(50);
-  if (_gnss.begin(Wire)) {
+
+  bool found = false;
+  for (int attempt = 0; attempt < 3 && !found; attempt++) {
+    if (attempt > 0) delay(100);
+    found = _gnss.begin(Wire);
+  }
+  if (found) {
     _gnss.setI2COutput(COM_TYPE_UBX);
+    _gnss.enableGNSS(true, SFE_UBLOX_GNSS_ID_GPS);
+    _gnss.enableGNSS(true, SFE_UBLOX_GNSS_ID_GALILEO);
+    _gnss.enableGNSS(true, SFE_UBLOX_GNSS_ID_GLONASS);
+    _gnss.enableGNSS(true, SFE_UBLOX_GNSS_ID_SBAS);
+    _gnss.enableGNSS(true, SFE_UBLOX_GNSS_ID_BEIDOU);
+    _gnss.enableGNSS(true, SFE_UBLOX_GNSS_ID_QZSS);
     _gnss.setMeasurementRate(1000);
     _detected = true;
     Serial.println("[GPS] RAK12500 detected on I2C");

@@ -1879,6 +1879,20 @@ void setup() {
 #endif
   sensors.begin();
 
+#if defined(HAS_RAK_TAP_V1) && defined(ENV_INCLUDE_GPS) && (ENV_INCLUDE_GPS == 1)
+  // autoDetect() leaves a found RAK12500 running. Record that so the companion
+  // gps setting matches the status line. gps_enabled defaults to 0, and this
+  // board has no on-device GPS toggle.
+  if (sensors.isGPSDetected()) {
+    sensors.setSettingValue("gps", "1");
+    NodePrefs* np = the_mesh.getNodePrefs();
+    if (np && np->gps_enabled == 0) {
+      np->gps_enabled = 1;
+      the_mesh.savePrefs();
+    }
+  }
+#endif
+
 #ifdef DISPLAY_CLASS
   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved
   Serial.println("[BOOT] ui ready");
