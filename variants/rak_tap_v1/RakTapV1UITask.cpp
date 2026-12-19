@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RakTapV1UITask.h"
 #include "RakTapV1Gps.h"
+#include "RakTapV1Display.h"
 #include <Arduino.h>
 #include <string.h>
+#include <unistd.h>
+#if defined(RAK_TAP_V1_MIN_LVGL)
+#include <lvgl.h>
+#endif
 
 volatile bool g_usb_files_owns_serial = false;
 extern "C" {
@@ -14,6 +19,45 @@ const char* g_ui_stall_tag = "";
 uint16_t g_ui_stall_max = 0;
 void stallLog(const char*, uint32_t) {}
 
+#if defined(RAK_TAP_V1_MIN_LVGL)
+static constexpr int kLvglBufLines = 10;
+static lv_color_t s_lvgl_buf[320 * kLvglBufLines];
+static lv_disp_draw_buf_t s_draw_buf;
+static lv_disp_drv_t s_disp_drv;
+static lv_indev_drv_t s_indev_drv;
+static UITask* s_ui = nullptr;
+static lv_obj_t* s_status = nullptr;
+static lv_obj_t* s_tap = nullptr;
+static lv_obj_t* s_ram = nullptr;
+
+static uint32_t freeRamBytes() {
+  char stack_top;
+  return (uint32_t)(uintptr_t)&stack_top - (uint32_t)(uintptr_t)sbrk(0);
+}
+
+static void lvglFlush(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color) {
+  auto* display = static_cast<RakTapV1Display*>(drv->user_data);
+  const int w = area->x2 - area->x1 + 1;
+  const int h = area->y2 - area->y1 + 1;
+  if (display) display->writePixelsRGB565(area->x1, area->y1, w, h, (const uint16_t*)color);
+  lv_disp_flush_ready(drv);
+}
+
+static void lvglTouch(lv_indev_drv_t* drv, lv_indev_data_t* data) {
+  auto* ui = static_cast<UITask*>(drv->user_data);
+  uint16_t x = 0, y = 0;
+  const bool down = ui && ui->readTouch(&x, &y);
+  data->point.x = (lv_coord_t)x;
+  data->point.y = (lv_coord_t)y;
+  data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void onTap(lv_event_t* e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED || !s_ui) return;
+  s_ui->noteTap();
+}
+#endif
+
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
   _display = display;
   _sensors = sensors;
@@ -21,6 +65,10 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _touch.begin();
   _next_refresh = 0;
   _painted = false;
+#if defined(RAK_TAP_V1_MIN_LVGL)
+  _lvgl_ok = beginLvgl();
+  if (!_lvgl_ok) Serial.println("[LVGL] init failed, using status UI");
+#endif
 }
 
 void UITask::drawLine(int idx, int x, int y, int size, ColorVal color, const char* text) {
@@ -99,6 +147,12 @@ void UITask::loop() {
   }
 
   if (_screen_off || !_display) return;
+#if defined(RAK_TAP_V1_MIN_LVGL)
+  if (_lvgl_ok) {
+    loopLvgl(now);
+    return;
+  }
+#endif
   if ((long)(now - _next_refresh) < 0) return;
   _next_refresh = now + 500;
 
@@ -161,3 +215,86 @@ void UITask::loop() {
   _painted = true;
   _display->endFrame();
 }
+
+#if defined(RAK_TAP_V1_MIN_LVGL)
+bool UITask::beginLvgl() {
+  if (!_display) return false;
+  s_ui = this;
+  lv_init();
+  lv_disp_draw_buf_init(&s_draw_buf, s_lvgl_buf, nullptr, 320 * kLvglBufLines);
+
+  lv_disp_drv_init(&s_disp_drv);
+  s_disp_drv.hor_res = 320;
+  s_disp_drv.ver_res = 240;
+  s_disp_drv.flush_cb = lvglFlush;
+  s_disp_drv.draw_buf = &s_draw_buf;
+  s_disp_drv.user_data = _display;
+  if (!lv_disp_drv_register(&s_disp_drv)) return false;
+
+  lv_indev_drv_init(&s_indev_drv);
+  s_indev_drv.type = LV_INDEV_TYPE_POINTER;
+  s_indev_drv.read_cb = lvglTouch;
+  s_indev_drv.user_data = this;
+  if (!lv_indev_drv_register(&s_indev_drv)) return false;
+
+  lv_obj_t* screen = lv_scr_act();
+  lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
+
+  lv_obj_t* title = lv_label_create(screen);
+  lv_label_set_text(title, "WADAMESH TAP V1 LVGL");
+  lv_obj_set_style_text_color(title, lv_color_hex(0x00FF66), 0);
+  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 8, 8);
+
+  s_status = lv_label_create(screen);
+  lv_obj_set_style_text_color(s_status, lv_color_white(), 0);
+  lv_obj_align(s_status, LV_ALIGN_TOP_LEFT, 8, 36);
+
+  s_ram = lv_label_create(screen);
+  lv_obj_set_style_text_color(s_ram, lv_color_white(), 0);
+  lv_obj_align(s_ram, LV_ALIGN_TOP_LEFT, 8, 60);
+
+  lv_obj_t* btn = lv_btn_create(screen);
+  lv_obj_set_size(btn, 180, 48);
+  lv_obj_align(btn, LV_ALIGN_CENTER, 0, 24);
+  lv_obj_add_event_cb(btn, onTap, LV_EVENT_CLICKED, nullptr);
+  s_tap = lv_label_create(btn);
+  lv_label_set_text(s_tap, "Tap me");
+  lv_obj_center(s_tap);
+
+  _lvgl_tick_ms = millis();
+  refreshLvglStatus();
+  Serial.printf("[LVGL] ready buf %d lines, free %lu\n", kLvglBufLines, (unsigned long)freeRamBytes());
+  return true;
+}
+
+void UITask::noteTap() {
+  _tap_count++;
+  if (!s_tap) return;
+  char text[24];
+  snprintf(text, sizeof text, "Tapped %d", _tap_count);
+  lv_label_set_text(s_tap, text);
+}
+
+void UITask::refreshLvglStatus() {
+  if (!s_status || !s_ram) return;
+  char line[48];
+  snprintf(line, sizeof line, "batt %u mV", (unsigned)getBattMilliVolts());
+  lv_label_set_text(s_status, line);
+  snprintf(line, sizeof line, "free RAM %lu", (unsigned long)freeRamBytes());
+  lv_label_set_text(s_ram, line);
+}
+
+void UITask::loopLvgl(unsigned long now) {
+  const uint32_t elapsed = (uint32_t)(now - _lvgl_tick_ms);
+  if (elapsed > 0) {
+    lv_tick_inc(elapsed);
+    _lvgl_tick_ms = now;
+  }
+  if ((long)(now - _lvgl_status_ms) >= 0) {
+    _lvgl_status_ms = now + 1000;
+    refreshLvglStatus();
+    Serial.printf("[LVGL] free RAM %lu taps %d\n", (unsigned long)freeRamBytes(), _tap_count);
+  }
+  lv_timer_handler();
+}
+#endif

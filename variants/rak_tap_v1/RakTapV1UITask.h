@@ -25,13 +25,23 @@ class UITask : public AbstractUITask {
   bool _touching;
   bool _painted;
   char _drawn[8][48];
+#if defined(RAK_TAP_V1_MIN_LVGL)
+  bool _lvgl_ok;
+  unsigned long _lvgl_tick_ms;
+  unsigned long _lvgl_status_ms;
+  int _tap_count;
+#endif
 
 public:
   UITask(mesh::MainBoard* board, BaseSerialInterface* serial)
     : AbstractUITask(board, serial),
       _display(nullptr), _sensors(nullptr), _node_prefs(nullptr),
       _next_refresh(0), _next_touch_retry(0), _alert_expiry(0), _msgcount(0),
-      _screen_off(false), _touch_x(0), _touch_y(0), _touching(false), _painted(false) {
+      _screen_off(false), _touch_x(0), _touch_y(0), _touching(false), _painted(false)
+#if defined(RAK_TAP_V1_MIN_LVGL)
+      , _lvgl_ok(false), _lvgl_tick_ms(0), _lvgl_status_ms(0), _tap_count(0)
+#endif
+      {
     memset(_drawn, 0, sizeof(_drawn));
     _alert[0] = 0;
     _last_from[0] = 0;
@@ -47,4 +57,11 @@ public:
   void notify(UIEventType t = UIEventType::none) override;
   void loop() override;
   void drawLine(int idx, int x, int y, int size, ColorVal color, const char* text);
+#if defined(RAK_TAP_V1_MIN_LVGL)
+  bool beginLvgl();
+  void loopLvgl(unsigned long now);
+  void refreshLvglStatus();
+  void noteTap();
+  bool readTouch(uint16_t* x, uint16_t* y) { return _touch.read(x, y); }
+#endif
 };
