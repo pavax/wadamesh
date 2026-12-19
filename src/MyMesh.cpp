@@ -1,5 +1,7 @@
 #include "MyMesh.h"
+#if defined(ESP32)
 #include <esp_heap_caps.h>
+#endif
 
 #include <Arduino.h> // needed for PlatformIO
 #include <Mesh.h>
@@ -402,8 +404,12 @@ struct MeshcomodCmdCacheEntry {
 };
 // PSRAM-first (internal fallback), zero-initialized (0.8 KB off internal .bss).
 static void* msPsAlloc(size_t n) {
+#if defined(ESP32)
   void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
   if (!p) p = heap_caps_malloc(n, MALLOC_CAP_8BIT);
+#else
+  void* p = malloc(n);
+#endif
   if (p) memset(p, 0, n);
   return p;
 }
@@ -1692,6 +1698,7 @@ void MyMesh::advanceHistoryClientsAfterV3Broadcast(uint32_t seq) {
 // (#975, KiekR). So only apps that asked for live pushes (mccli / meshcomod clients) get it
 // now, and their history cursor moves past it; every other app takes it from the queue.
 void MyMesh::pushLiveToLiveClients(const uint8_t frame[], int len, uint32_t hist_seq) {
+#if defined(ESP32) && defined(MULTI_TRANSPORT_COMPANION)
   MultiTransportCompanionInterface* mt = MultiTransportCompanionInterface::instance();
   if (mt && (const void*)mt == (const void*)_serial) {
     auto wants_live = [](const char* client_id, void* ctx) {
@@ -1703,6 +1710,7 @@ void MyMesh::pushLiveToLiveClients(const uint8_t frame[], int len, uint32_t hist
     }
     return;
   }
+#endif
   if (_serial->writeFrameToAll(frame, len) == (size_t)len && hist_seq != 0 &&
       _serial->companionUnsolicitedPushesBroadcastToAll()) {
     advanceHistoryClientsAfterV3Broadcast(hist_seq);
@@ -2780,9 +2788,27 @@ bool MyMesh::uiImportBackup(Stream& in, uint8_t sections,
   if (out_saved) *out_saved = true;
   // PSRAM-backed doc so a big backup (60 KB+) doesn't exhaust internal RAM.
   struct PsAlloc : ArduinoJson::Allocator {
-    void* allocate(size_t n) override { void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM); return p ? p : malloc(n); }
-    void deallocate(void* p) override { heap_caps_free(p); }
-    void* reallocate(void* p, size_t n) override { void* q = heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); return q ? q : realloc(p, n); }
+    void* allocate(size_t n) override {
+#if defined(ESP32)
+      void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM); return p ? p : malloc(n);
+#else
+      return malloc(n);
+#endif
+    }
+    void deallocate(void* p) override {
+#if defined(ESP32)
+      heap_caps_free(p);
+#else
+      free(p);
+#endif
+    }
+    void* reallocate(void* p, size_t n) override {
+#if defined(ESP32)
+      void* q = heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); return q ? q : realloc(p, n);
+#else
+      return realloc(p, n);
+#endif
+    }
   } alloc;
   JsonDocument doc(&alloc);
   // The serial line says why, for a report: a file that parses on a computer but not here (#822).
@@ -6167,7 +6193,9 @@ bool MyMesh::handleRadioCommand(const char* command, char* reply) {
 uint16_t MyMesh::agcResetSecs() const {
   if (_agc_reset_secs < 0) {
     uint8_t v = 0;
+#if defined(ESP32) && defined(HAS_TOUCH_UI)
     if (touchPrefsGetBlob("agc_int", &v, 1) != 1) v = 0;
+#endif
     _agc_reset_secs = (int32_t)v * 4;
   }
   return (uint16_t)_agc_reset_secs;
@@ -6176,7 +6204,11 @@ void MyMesh::setAgcResetSecs(uint16_t secs) {
   if (secs > AGC_RESET_MAX_SECS) secs = AGC_RESET_MAX_SECS;
   const uint8_t v = (uint8_t)(secs / 4);
   _agc_reset_secs = (int32_t)v * 4;
+#if defined(ESP32) && defined(HAS_TOUCH_UI)
   touchPrefsSetBlob("agc_int", &v, 1);
+#else
+  (void)v;
+#endif
 }
 
 // Serial CLI fall-through to the companion CLI (handleCommand), so the commands app v1.50

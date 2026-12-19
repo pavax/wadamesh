@@ -1,0 +1,17 @@
+# WisMesh TAP V1 bring-up
+
+nRF52840 / RAK4631 target. Pins are WisBlock / RAK4631, not TAP V2 ESP32-S3.
+
+| Function | Pins |
+|---|---|
+| LoRa SX1262 | NSS 42, SCK 43, MOSI 44, MISO 45, BUSY 46, DIO1 47, RESET 38, POWER 37 |
+| ST7789 | SCK 3, MOSI 30, MISO 29, CS 26, DC 4, BL 21, RST none |
+| FT6336U | I2C2 SDA 24, SCL 25, INT 10, addr 0x38 |
+| RAK12500 | I2C1 SDA 13, SCL 14; 3V3_S on pin 34 |
+| Housing button | GPIO 9 (`PIN_USER_BTN`) |
+
+Build: `pio run -e rak_tap_v1_companion_radio_touch`
+
+First compile on this branch: success. RAM 29.9% (70408 / 235520), flash 51.5% (419396 / 815104).
+
+This first image is a status UI (node, BLE, battery, GPS, touch, last message). The ESP32 LVGL wadamesh UI does not fit nRF52840 RAM. Hardware bring-up on a physical TAP V1 is still pending.

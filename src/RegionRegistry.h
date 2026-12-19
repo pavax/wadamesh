@@ -92,7 +92,11 @@ class RegionRegistry {
     memset(_slot_id, 0, sizeof _slot_id);
     _slot_active = 0;
     if (!_fs) return;
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+    File f = _fs->open(REGION_REG_SLOT_PATH, FILE_O_READ);
+#else
     File f = _fs->open(REGION_REG_SLOT_PATH, "r");
+#endif
     if (!f) return;
     uint32_t magic = 0;
     if (f.read((uint8_t*)&magic, sizeof magic) == (int)sizeof magic
@@ -126,7 +130,11 @@ public:
   void save() {
     if (!_fs || !_ready) return;
     _map.save(_fs, REGION_REG_MAP_PATH);
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+    File f = _fs->open(REGION_REG_SLOT_PATH, FILE_O_WRITE);
+#else
     File f = _fs->open(REGION_REG_SLOT_PATH, "w");
+#endif
     if (!f) return;
     const uint32_t magic = REGION_REG_SLOT_MAGIC2;
     f.write((const uint8_t*)&magic, sizeof magic);
