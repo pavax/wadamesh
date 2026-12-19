@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RakTapV1UITask.h"
+#include "RakTapV1Gps.h"
 #include <Arduino.h>
 #include <string.h>
 
@@ -119,13 +120,20 @@ void UITask::loop() {
 
   if (_sensors) {
     auto* loc = _sensors->getLocationProvider();
+    auto* gps = static_cast<RakTapV1Gps*>(loc);
     if (!_sensors->isGPSDetected()) {
       snprintf(line, sizeof line, "gps none");
-    } else if (loc && loc->isValid() &&
-               (loc->getLatitude() != 0 || loc->getLongitude() != 0)) {
-      snprintf(line, sizeof line, "gps %ld %ld", loc->getLatitude(), loc->getLongitude());
+    } else if (loc && loc->isValid()) {
+      snprintf(line, sizeof line, "gps %ld %ld s%ld",
+               loc->getLatitude(), loc->getLongitude(),
+               gps ? gps->sats() : loc->satellitesCount());
     } else if (loc && loc->isActive()) {
-      snprintf(line, sizeof line, "gps search");
+      if (gps && gps->pvtSeen()) {
+        snprintf(line, sizeof line, "gps search s%ld f%u",
+                 gps->sats(), (unsigned)gps->fixType());
+      } else {
+        snprintf(line, sizeof line, "gps search no pvt");
+      }
     } else {
       snprintf(line, sizeof line, "gps off");
     }

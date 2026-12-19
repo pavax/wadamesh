@@ -11,9 +11,12 @@
 class RakTapV1Gps : public LocationProvider {
   SFE_UBLOX_GNSS _gnss;
   bool _detected = false;
+  bool _started = false;
   bool _pvtSeen = false;
   bool _fixOk = false;
-  uint32_t _nextPollMs = 0;
+  uint8_t _fixType = 0;
+  long _sats = 0;
+  bool hasFix();
 
 public:
   bool detect(uint32_t timeout_ms) override;
@@ -26,11 +29,14 @@ public:
   void reset() override {}
   void stop() override;
   void loop() override;
-  bool isActive() override { return _gpsOn && _detected; }
+  bool isActive() override { return _started; }
   long getLatitude() override;
   long getLongitude() override;
   long getAltitude() override;
   long satellitesCount() override;
   bool isValid() override;
   long getTimestamp() override;
+  bool pvtSeen() const { return _pvtSeen; }
+  uint8_t fixType() const { return _fixType; }
+  long sats() const { return _sats; }
 };
