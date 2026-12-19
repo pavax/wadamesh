@@ -23,13 +23,16 @@ class UITask : public AbstractUITask {
   uint16_t _touch_x;
   uint16_t _touch_y;
   bool _touching;
+  bool _painted;
+  char _drawn[8][48];
 
 public:
   UITask(mesh::MainBoard* board, BaseSerialInterface* serial)
     : AbstractUITask(board, serial),
       _display(nullptr), _sensors(nullptr), _node_prefs(nullptr),
       _next_refresh(0), _next_touch_retry(0), _alert_expiry(0), _msgcount(0),
-      _screen_off(false), _touch_x(0), _touch_y(0), _touching(false) {
+      _screen_off(false), _touch_x(0), _touch_y(0), _touching(false), _painted(false) {
+    memset(_drawn, 0, sizeof(_drawn));
     _alert[0] = 0;
     _last_from[0] = 0;
     _last_text[0] = 0;
@@ -43,4 +46,5 @@ public:
   void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount) override;
   void notify(UIEventType t = UIEventType::none) override;
   void loop() override;
+  void drawLine(int idx, int x, int y, int size, ColorVal color, const char* text);
 };

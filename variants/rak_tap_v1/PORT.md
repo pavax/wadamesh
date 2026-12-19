@@ -15,3 +15,5 @@ Build: `pio run -e rak_tap_v1_companion_radio_touch`
 First compile on this branch: success. RAM 29.9% (70408 / 235520), flash 51.5% (419396 / 815104).
 
 This first image is a status UI (node, BLE, battery, GPS, touch, last message). The ESP32 LVGL wadamesh UI does not fit nRF52840 RAM. Hardware bring-up on a physical TAP V1 is still pending.
+
+The status UI paints once, then updates only changed lines. A full-screen clear every 500 ms made the panel blink.

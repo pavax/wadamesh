@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RakTapV1UITask.h"
 #include <Arduino.h>
+#include <string.h>
 
 volatile bool g_usb_files_owns_serial = false;
 extern "C" {
@@ -18,6 +19,23 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _node_prefs = node_prefs;
   _touch.begin();
   _next_refresh = 0;
+  _painted = false;
+}
+
+void UITask::drawLine(int idx, int x, int y, int size, ColorVal color, const char* text) {
+  if (!_display || !text) return;
+  if (idx >= 0 && idx < 8 && strcmp(_drawn[idx], text) == 0 && _painted) return;
+  _display->setTextSize(size);
+  const int h = 8 * size + 2;
+  _display->setColor(0x0000);
+  _display->fillRect(0, y, _display->width(), h);
+  _display->setColor(color);
+  _display->setCursor(x, y);
+  _display->print(text);
+  if (idx >= 0 && idx < 8) {
+    strncpy(_drawn[idx], text, sizeof(_drawn[idx]) - 1);
+    _drawn[idx][sizeof(_drawn[idx]) - 1] = 0;
+  }
 }
 
 void UITask::showAlert(const char* text, int duration_millis) {
@@ -54,6 +72,7 @@ void UITask::loop() {
     } else {
       _display->turnOn();
       _screen_off = false;
+      _painted = false;
       _next_refresh = 0;
     }
   }
@@ -73,6 +92,7 @@ void UITask::loop() {
     if (_screen_off && _display) {
       _display->turnOn();
       _screen_off = false;
+      _painted = false;
     }
     _next_refresh = 0;
   }
@@ -81,26 +101,21 @@ void UITask::loop() {
   if ((long)(now - _next_refresh) < 0) return;
   _next_refresh = now + 500;
 
-  _display->startFrame((ColorVal)0x0000);
-  _display->setTextSize(2);
-  _display->setColor(0x07E0);
-  _display->setCursor(8, 8);
-  _display->print("WADAMESH TAP V1");
+  if (!_painted) {
+    _display->startFrame((ColorVal)0x0000);
+    memset(_drawn, 0, sizeof(_drawn));
+  }
 
-  _display->setTextSize(1);
-  _display->setColor(0xFFFF);
-  _display->setCursor(8, 36);
-  _display->print(_node_prefs && _node_prefs->node_name[0] ? _node_prefs->node_name : "TAP V1");
+  drawLine(0, 8, 8, 2, 0x07E0, "WADAMESH TAP V1");
+  drawLine(1, 8, 36, 1, 0xFFFF,
+           _node_prefs && _node_prefs->node_name[0] ? _node_prefs->node_name : "TAP V1");
 
   char line[48];
   snprintf(line, sizeof line, "BLE %s  msgs %d", hasConnection() ? "up" : "adv", _msgcount);
-  _display->setCursor(8, 52);
-  _display->print(line);
+  drawLine(2, 8, 52, 1, 0xFFFF, line);
 
-  const uint16_t mv = getBattMilliVolts();
-  snprintf(line, sizeof line, "batt %u mV", (unsigned)mv);
-  _display->setCursor(8, 66);
-  _display->print(line);
+  snprintf(line, sizeof line, "batt %u mV", (unsigned)getBattMilliVolts());
+  drawLine(3, 8, 66, 1, 0xFFFF, line);
 
   if (_sensors) {
     auto* loc = _sensors->getLocationProvider();
@@ -109,29 +124,27 @@ void UITask::loop() {
     } else {
       snprintf(line, sizeof line, "gps %s", (loc && loc->isActive()) ? "search" : "off");
     }
-    _display->setCursor(8, 80);
-    _display->print(line);
+    drawLine(4, 8, 80, 1, 0xFFFF, line);
   }
 
   snprintf(line, sizeof line, "touch %s %s %u,%u",
            _touch.ready() ? "ok" : "none", _touch.busName(),
            (unsigned)_touch_x, (unsigned)_touch_y);
-  _display->setCursor(8, 94);
-  _display->print(line);
+  drawLine(5, 8, 94, 1, 0xFFFF, line);
 
   if (_last_from[0]) {
-    _display->setCursor(8, 118);
-    _display->print(_last_from);
-    _display->setCursor(8, 132);
-    _display->print(_last_text);
+    drawLine(6, 8, 118, 1, 0xFFFF, _last_from);
+    drawLine(7, 8, 132, 1, 0xFFFF, _last_text);
   }
 
   if (_alert[0] && (long)(now - _alert_expiry) < 0) {
+    _display->setTextSize(1);
     _display->setColor(0xFFE0);
     _display->setCursor(8, 210);
     _display->print(_alert);
   } else {
     _alert[0] = 0;
   }
+  _painted = true;
   _display->endFrame();
 }
