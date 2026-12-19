@@ -5,6 +5,10 @@
 #include <Arduino.h>
 #include <string.h>
 #include <unistd.h>
+#include <malloc.h>
+
+extern "C" void* sbrk(int incr);
+extern unsigned char __HeapLimit[];
 #if defined(RAK_TAP_V1_MIN_LVGL)
 #include <lvgl.h>
 #endif
@@ -31,8 +35,15 @@ static lv_obj_t* s_tap = nullptr;
 static lv_obj_t* s_ram = nullptr;
 
 static uint32_t freeRamBytes() {
-  char stack_top;
-  return (uint32_t)(uintptr_t)&stack_top - (uint32_t)(uintptr_t)sbrk(0);
+  // The UI loop runs on a stack allocated from the heap, so a stack local
+  // minus the current break underflows and prints as a huge unsigned value.
+  // Free RAM is unclaimed space up to the heap limit, plus free malloc chunks.
+  const uintptr_t heap_break = (uintptr_t)sbrk(0);
+  const uintptr_t heap_limit = (uintptr_t)__HeapLimit;
+  uint32_t free_bytes = 0;
+  if (heap_limit > heap_break) free_bytes = (uint32_t)(heap_limit - heap_break);
+  free_bytes += (uint32_t)mallinfo().fordblks;
+  return free_bytes;
 }
 
 static void lvglFlush(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color) {
@@ -46,7 +57,11 @@ static void lvglFlush(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* col
 static void lvglTouch(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   auto* ui = static_cast<UITask*>(drv->user_data);
   uint16_t x = 0, y = 0;
-  const bool down = ui && ui->readTouch(&x, &y);
+  bool down = false;
+  // The panel is polled every UI loop and latched. LVGL only reads this latch,
+  // so a short tap between LVGL timer runs is still reported as press, then
+  // release, at the last finger point.
+  if (ui) ui->readLatchedTouch(&x, &y, &down);
   data->point.x = (lv_coord_t)x;
   data->point.y = (lv_coord_t)y;
   data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -134,7 +149,18 @@ void UITask::loop() {
   }
 
   uint16_t x = 0, y = 0;
-  _touching = _touch.read(&x, &y);
+  _touching = false;
+#if defined(RAK_TAP_V1_MIN_LVGL)
+  if (_lvgl_ok && !_screen_off) {
+    pollLvglTouch();
+    _touching = _lvgl_touch_down;
+    x = _lvgl_touch_x;
+    y = _lvgl_touch_y;
+  } else
+#endif
+  {
+    _touching = _touch.read(&x, &y);
+  }
   if (_touching) {
     _touch_x = x;
     _touch_y = y;
@@ -282,6 +308,36 @@ void UITask::refreshLvglStatus() {
   lv_label_set_text(s_status, line);
   snprintf(line, sizeof line, "free RAM %lu", (unsigned long)freeRamBytes());
   lv_label_set_text(s_ram, line);
+  // Status labels use the same 10-line buffer. Redraw the button with them so a
+  // missed partial flush cannot leave the tap target stale.
+  if (s_tap) lv_obj_invalidate(lv_obj_get_parent(s_tap));
+}
+
+void UITask::pollLvglTouch() {
+  uint16_t x = 0, y = 0;
+  const int sample = _touch.sample(&x, &y);
+  if (sample == 1) {
+    _lvgl_touch_x = x;
+    _lvgl_touch_y = y;
+    _lvgl_touch_down = true;
+    _lvgl_touch_seen = true;
+    _lvgl_touch_up = 0;
+  } else if (sample == 0) {
+    // One empty sample can be a controller glitch. Two in a row is a release.
+    if (_lvgl_touch_up < 2) _lvgl_touch_up++;
+    if (_lvgl_touch_up >= 2) _lvgl_touch_down = false;
+  }
+  // sample < 0 is an I2C failure. Keep the previous finger state.
+}
+
+void UITask::readLatchedTouch(uint16_t* x, uint16_t* y, bool* down) {
+  if (x) *x = _lvgl_touch_x;
+  if (y) *y = _lvgl_touch_y;
+  // A tap that ended before this LVGL read is still reported as one press.
+  // The following read releases at the same point.
+  const bool pressed = _lvgl_touch_down || _lvgl_touch_seen;
+  if (down) *down = pressed;
+  if (pressed) _lvgl_touch_seen = false;
 }
 
 void UITask::loopLvgl(unsigned long now) {

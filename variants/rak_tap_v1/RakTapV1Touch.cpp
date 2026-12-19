@@ -85,20 +85,23 @@ bool RakTapV1Touch::begin() {
   return false;
 }
 
-bool RakTapV1Touch::read(uint16_t* x, uint16_t* y) {
-  if (!_ok || !_wire) return false;
-  _wire->setClock(400000);
+int RakTapV1Touch::sample(uint16_t* x, uint16_t* y) {
+  if (!_ok || !_wire) return -1;
   uint8_t buf[5];
-  if (!readRegs(FT6336U_REG_TD_STATUS, buf, 5)) return false;
-  if ((buf[0] & 0x0F) == 0) return false;
+  if (!readRegs(FT6336U_REG_TD_STATUS, buf, 5)) return -1;
+  if ((buf[0] & 0x0F) == 0) return 0;
   uint16_t raw_x = (uint16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
   uint16_t raw_y = (uint16_t)(((buf[3] & 0x0F) << 8) | buf[4]);
-  // Meshtastic RAK14014 landscape: y = raw_x, x = 320 - raw_y.
+  // Meshtastic RAK14014, TFT_HEIGHT 320, rotation 1: y = raw_x, x = 320 - raw_y.
   uint16_t sx = (raw_y < 320) ? (uint16_t)(320 - raw_y) : 0;
   uint16_t sy = raw_x;
   if (sx > 319) sx = 319;
   if (sy > 239) sy = 239;
   if (x) *x = sx;
   if (y) *y = sy;
-  return true;
+  return 1;
+}
+
+bool RakTapV1Touch::read(uint16_t* x, uint16_t* y) {
+  return sample(x, y) == 1;
 }

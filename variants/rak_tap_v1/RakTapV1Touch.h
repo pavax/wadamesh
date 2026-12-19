@@ -11,6 +11,8 @@ class RakTapV1Touch {
 public:
   bool begin();
   bool read(uint16_t* x, uint16_t* y);
+  // 1 = finger down, 0 = released, -1 = I2C read failed.
+  int sample(uint16_t* x, uint16_t* y);
   bool ready() const { return _ok; }
   const char* busName() const { return _bus_name; }
 
