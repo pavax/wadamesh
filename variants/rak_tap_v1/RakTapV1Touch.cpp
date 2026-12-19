@@ -23,7 +23,9 @@ bool RakTapV1Touch::readRegs(uint8_t reg, uint8_t* buf, uint8_t len) {
   if (!_wire) return false;
   _wire->beginTransmission(FT6336U_ADDR);
   _wire->write(reg);
-  if (_wire->endTransmission(false) != 0) return false;
+  // STOP, then read. A repeated start shares Wire with the RAK12500, and the
+  // nRF52 TWIM path is unreliable if the GNSS poll leaves the bus suspended.
+  if (_wire->endTransmission(true) != 0) return false;
   uint8_t got = _wire->requestFrom((int)FT6336U_ADDR, (int)len);
   if (got != len) return false;
   for (uint8_t i = 0; i < len; i++) buf[i] = _wire->read();
@@ -84,7 +86,8 @@ bool RakTapV1Touch::begin() {
 }
 
 bool RakTapV1Touch::read(uint16_t* x, uint16_t* y) {
-  if (!_ok) return false;
+  if (!_ok || !_wire) return false;
+  _wire->setClock(400000);
   uint8_t buf[5];
   if (!readRegs(FT6336U_REG_TD_STATUS, buf, 5)) return false;
   if ((buf[0] & 0x0F) == 0) return false;

@@ -19,3 +19,5 @@ This first image is a status UI (node, BLE, battery, GPS, touch, last message). 
 The status UI paints once, then updates only changed lines. A full-screen clear every 500 ms made the panel blink.
 
 Boot GPS detect used to stop the receiver unless `gps_enabled` was reapplied. wadamesh never reapplied that pref, and the default is 0, so the status stayed `gps off` even when the RAK12500 answered on I2C.
+
+After GPS stayed on, touch reads and GPS fixes both stalled. The GNSS library uses I2C repeated starts on nRF52, on the same Wire bus as the FT6336U, and the status UI polled the fix with a long default wait. GPS I2C now uses a STOP, PVT is polled from the GPS loop, and touch reads end with a STOP. The status line shows `gps search` until there is a 2D/3D fix with satellites and coordinates other than 0,0.

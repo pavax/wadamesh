@@ -12,6 +12,8 @@ class RakTapV1Gps : public LocationProvider {
   SFE_UBLOX_GNSS _gnss;
   bool _detected = false;
   bool _pvtSeen = false;
+  bool _fixOk = false;
+  uint32_t _nextPollMs = 0;
 
 public:
   bool detect(uint32_t timeout_ms) override;
