@@ -12,7 +12,8 @@ public:
   bool begin();
   bool read(uint16_t* x, uint16_t* y);
   // 1 = finger down, 0 = released, -1 = I2C read failed.
-  int sample(uint16_t* x, uint16_t* y);
+  // raw_x/raw_y are the controller coordinates before the landscape map.
+  int sample(uint16_t* x, uint16_t* y, uint16_t* raw_x = nullptr, uint16_t* raw_y = nullptr);
   bool ready() const { return _ok; }
   const char* busName() const { return _bus_name; }
 

@@ -33,6 +33,8 @@ static UITask* s_ui = nullptr;
 static lv_obj_t* s_status = nullptr;
 static lv_obj_t* s_tap = nullptr;
 static lv_obj_t* s_ram = nullptr;
+static lv_obj_t* s_diag = nullptr;
+static lv_obj_t* s_btn = nullptr;
 
 static uint32_t freeRamBytes() {
   // The UI loop runs on a stack allocated from the heap, so a stack local
@@ -68,8 +70,12 @@ static void lvglTouch(lv_indev_drv_t* drv, lv_indev_data_t* data) {
 }
 
 static void onTap(lv_event_t* e) {
-  if (lv_event_get_code(e) != LV_EVENT_CLICKED || !s_ui) return;
-  s_ui->noteTap();
+  if (!s_ui) return;
+  const lv_event_code_t code = lv_event_get_code(e);
+  // PRESSED proves the mapped point hit the button. CLICKED is what increments
+  // the tap count. The label follows both, so a press that never clicks is visible.
+  if (code == LV_EVENT_PRESSED) s_ui->notePress();
+  else if (code == LV_EVENT_CLICKED) s_ui->noteTap();
 }
 #endif
 
@@ -281,12 +287,19 @@ bool UITask::beginLvgl() {
   lv_obj_set_style_text_color(s_ram, lv_color_white(), 0);
   lv_obj_align(s_ram, LV_ALIGN_TOP_LEFT, 8, 60);
 
-  lv_obj_t* btn = lv_btn_create(screen);
-  lv_obj_set_size(btn, 180, 48);
-  lv_obj_align(btn, LV_ALIGN_CENTER, 0, 24);
-  lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_event_cb(btn, onTap, LV_EVENT_CLICKED, nullptr);
+  s_diag = lv_label_create(screen);
+  lv_obj_set_style_text_color(s_diag, lv_color_hex(0xFFE066), 0);
+  lv_obj_align(s_diag, LV_ALIGN_TOP_LEFT, 8, 82);
+  lv_label_set_text(s_diag, "raw --,-- map --,--\ndn 0 indev 0 press 0 click 0");
+
+  s_btn = lv_btn_create(screen);
+  lv_obj_set_size(s_btn, 180, 48);
+  lv_obj_align(s_btn, LV_ALIGN_CENTER, 0, 36);
+  lv_obj_add_flag(s_btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(s_btn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(s_btn, onTap, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(s_btn, onTap, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* btn = s_btn;
   s_tap = lv_label_create(btn);
   lv_label_set_text(s_tap, "Tap me");
   lv_obj_clear_flag(s_tap, LV_OBJ_FLAG_CLICKABLE);
@@ -298,12 +311,20 @@ bool UITask::beginLvgl() {
   return true;
 }
 
+void UITask::notePress() {
+  _btn_press_count++;
+  if (s_tap && _tap_count == 0) lv_label_set_text(s_tap, "Press");
+  refreshTouchDiag();
+}
+
 void UITask::noteTap() {
   _tap_count++;
+  _btn_click_count++;
   if (!s_tap) return;
   char text[24];
   snprintf(text, sizeof text, "Tapped %d", _tap_count);
   lv_label_set_text(s_tap, text);
+  refreshTouchDiag();
 }
 
 void UITask::refreshLvglStatus() {
@@ -316,18 +337,38 @@ void UITask::refreshLvglStatus() {
   // Status labels use the same 10-line buffer. Redraw the button with them so a
   // missed partial flush cannot leave the tap target stale.
   if (s_tap) lv_obj_invalidate(lv_obj_get_parent(s_tap));
+  refreshTouchDiag();
+}
+
+void UITask::refreshTouchDiag() {
+  if (!s_diag) return;
+  char line[72];
+  snprintf(line, sizeof line, "raw %u,%u map %u,%u\ndn %d indev %d press %d click %d",
+           (unsigned)_lvgl_raw_x, (unsigned)_lvgl_raw_y,
+           (unsigned)_lvgl_touch_x, (unsigned)_lvgl_touch_y,
+           _lvgl_press_seen ? 1 : 0, _lvgl_indev_press ? 1 : 0,
+           _btn_press_count, _btn_click_count);
+  lv_label_set_text(s_diag, line);
 }
 
 void UITask::pollLvglTouch() {
-  uint16_t x = 0, y = 0;
-  const int sample = _touch.sample(&x, &y);
+  uint16_t x = 0, y = 0, raw_x = 0, raw_y = 0;
+  const int sample = _touch.sample(&x, &y, &raw_x, &raw_y);
+  _lvgl_sample = sample;
   if (sample == 1) {
-    if (!_lvgl_touch_down) Serial.printf("[LVGL] touch %u,%u\n", (unsigned)x, (unsigned)y);
+    if (!_lvgl_touch_down) {
+      Serial.printf("[LVGL] raw %u,%u map %u,%u\n",
+                    (unsigned)raw_x, (unsigned)raw_y, (unsigned)x, (unsigned)y);
+    }
+    _lvgl_raw_x = raw_x;
+    _lvgl_raw_y = raw_y;
     _lvgl_touch_x = x;
     _lvgl_touch_y = y;
     _lvgl_touch_down = true;
     _lvgl_touch_seen = true;
+    _lvgl_press_seen = true;
     _lvgl_touch_up = 0;
+    refreshTouchDiag();
   } else if (sample == 0) {
     // One empty sample can be a controller glitch. Two in a row is a release.
     if (_lvgl_touch_up < 2) _lvgl_touch_up++;
@@ -343,7 +384,10 @@ void UITask::readLatchedTouch(uint16_t* x, uint16_t* y, bool* down) {
   // The following read releases at the same point.
   const bool pressed = _lvgl_touch_down || _lvgl_touch_seen;
   if (down) *down = pressed;
-  if (pressed) _lvgl_touch_seen = false;
+  if (pressed) {
+    _lvgl_touch_seen = false;
+    _lvgl_indev_press = true;
+  }
 }
 
 void UITask::loopLvgl(unsigned long now) {
@@ -358,5 +402,8 @@ void UITask::loopLvgl(unsigned long now) {
     Serial.printf("[LVGL] free RAM %lu taps %d\n", (unsigned long)freeRamBytes(), _tap_count);
   }
   lv_timer_handler();
+  // Indev reads happen inside the timer handler. Refresh after that so the
+  // photo can show whether LVGL itself saw the press.
+  refreshTouchDiag();
 }
 #endif

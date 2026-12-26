@@ -85,7 +85,7 @@ bool RakTapV1Touch::begin() {
   return false;
 }
 
-int RakTapV1Touch::sample(uint16_t* x, uint16_t* y) {
+int RakTapV1Touch::sample(uint16_t* x, uint16_t* y, uint16_t* raw_x_out, uint16_t* raw_y_out) {
   if (!_ok || !_wire) return -1;
   // The status UI restored 400 kHz on every read. GPS shares this bus.
   _wire->setClock(400000);
@@ -94,13 +94,14 @@ int RakTapV1Touch::sample(uint16_t* x, uint16_t* y) {
   if ((buf[0] & 0x0F) == 0) return 0;
   uint16_t raw_x = (uint16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
   uint16_t raw_y = (uint16_t)(((buf[3] & 0x0F) << 8) | buf[4]);
-  // The earlier TAP landscape is MADCTL MX|MV, with x = 320 - raw_y and y = raw_x.
-  // This panel uses Adafruit rotation 1, MADCTL MY|MV, which is the other landscape.
-  // Rotate that proven mapping by 180 degrees so the point matches the pixels.
+  // Current map under test. The on-screen raw and mapped values show whether
+  // this point lands on the button. Do not treat this map as confirmed.
   uint16_t sx = (raw_y < 320) ? raw_y : 319;
   uint16_t sy = (raw_x < 240) ? (uint16_t)(239 - raw_x) : 0;
   if (sx > 319) sx = 319;
   if (sy > 239) sy = 239;
+  if (raw_x_out) *raw_x_out = raw_x;
+  if (raw_y_out) *raw_y_out = raw_y;
   if (x) *x = sx;
   if (y) *y = sy;
   return 1;

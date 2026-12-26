@@ -32,9 +32,16 @@ class UITask : public AbstractUITask {
   int _tap_count;
   uint16_t _lvgl_touch_x;
   uint16_t _lvgl_touch_y;
+  uint16_t _lvgl_raw_x;
+  uint16_t _lvgl_raw_y;
   bool _lvgl_touch_down;
   bool _lvgl_touch_seen;
+  bool _lvgl_press_seen;
+  bool _lvgl_indev_press;
   uint8_t _lvgl_touch_up;
+  int _lvgl_sample;
+  int _btn_press_count;
+  int _btn_click_count;
 #endif
 
 public:
@@ -45,7 +52,9 @@ public:
       _screen_off(false), _touch_x(0), _touch_y(0), _touching(false), _painted(false)
 #if defined(RAK_TAP_V1_MIN_LVGL)
       , _lvgl_ok(false), _lvgl_tick_ms(0), _lvgl_status_ms(0), _tap_count(0),
-      _lvgl_touch_x(0), _lvgl_touch_y(0), _lvgl_touch_down(false), _lvgl_touch_seen(false), _lvgl_touch_up(0)
+      _lvgl_touch_x(0), _lvgl_touch_y(0), _lvgl_raw_x(0), _lvgl_raw_y(0),
+      _lvgl_touch_down(false), _lvgl_touch_seen(false), _lvgl_press_seen(false), _lvgl_indev_press(false),
+      _lvgl_touch_up(0), _lvgl_sample(0), _btn_press_count(0), _btn_click_count(0)
 #endif
       {
     memset(_drawn, 0, sizeof(_drawn));
@@ -68,7 +77,9 @@ public:
   void loopLvgl(unsigned long now);
   void refreshLvglStatus();
   void noteTap();
+  void notePress();
   void pollLvglTouch();
   void readLatchedTouch(uint16_t* x, uint16_t* y, bool* down);
+  void refreshTouchDiag();
 #endif
 };
